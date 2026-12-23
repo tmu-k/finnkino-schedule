@@ -478,6 +478,20 @@ def render_html(
     .tag.theater a:hover {{ color: #e5ac00; }}
     .tag.hall   {{ color: #9e9e9e; }}
     .tag.attr   {{ color: #a0e0a0; border-color: #2a4a2a; background: #1a2d1a; }}
+    button.tag {{ font-family: inherit; line-height: inherit; cursor: pointer; }}
+    button.tag:hover {{ border-color: #a0e0a0; }}
+    button.tag:focus-visible, .clear-format:focus-visible {{ outline: 2px solid #e5ac00; outline-offset: 1px; }}
+    button.tag[aria-pressed="true"] {{ color: #e5ac00; border-color: #e5ac00; background: rgba(229,172,0,0.08); }}
+    .clear-format {{
+      font: inherit;
+      color: #e5ac00;
+      background: rgba(229,172,0,0.08);
+      border: 1px solid #e5ac00;
+      border-radius: 4px;
+      padding: 0.15rem 0.5rem;
+      margin-left: 0.4rem;
+      cursor: pointer;
+    }}
     .tag.rating {{ color: #f0c060; border-color: #4a3a1a; background: #2d2010; }}
 
     #empty {{
@@ -623,6 +637,27 @@ function theaterUrl(name) {{
   return slug ? `https://www.finnkino.fi/teatterit/${{slug}}/` : null;
 }}
 
+// Formats that work as filters when their tag is clicked
+const FORMATS = ['IMAX', 'iSense', 'LUXE'];
+let activeFormat = '';
+
+function showLabels(s) {{
+  return s.attrs ? s.attrs.split(' · ') : [];
+}}
+
+// Screenings for the chosen day, theater and format; the movie filter comes on top
+function visibleShows() {{
+  const ids = getFilterIds();
+  return SHOWS_BY_DATE[activeDate].filter(s =>
+    (!ids || ids.has(s.siteId)) && (!activeFormat || showLabels(s).includes(activeFormat)));
+}}
+
+function setFormat(format) {{
+  activeFormat = format;
+  updateMovieDropdown();
+  render();
+}}
+
 function updateTabs() {{
   tabsEl.querySelectorAll('.date-tab').forEach(btn =>
     btn.classList.toggle('active', btn.dataset.date === activeDate)
@@ -633,9 +668,7 @@ function updateTabs() {{
 }}
 
 function updateMovieDropdown() {{
-  const ids     = getFilterIds();
-  const shows   = SHOWS_BY_DATE[activeDate];
-  const visible = ids ? shows.filter(s => ids.has(s.siteId)) : shows;
+  const visible = visibleShows();
   const prev    = movieSelect.value;
   const titles  = [...new Set(visible.map(s => s.title))].sort((a, b) => a.localeCompare(b, 'fi'));
   movieSelect.innerHTML = '<option value="">Kaikki elokuvat</option>';
@@ -648,26 +681,39 @@ function updateMovieDropdown() {{
 }}
 
 function render() {{
-  const ids    = getFilterIds();
   const title  = movieSelect.value;
-  let filtered = SHOWS_BY_DATE[activeDate];
-  if (ids)   filtered = filtered.filter(s => ids.has(s.siteId));
+  let filtered = visibleShows();
   if (title)  filtered = filtered.filter(s => s.title  === title);
 
   showsGrid.innerHTML = '';
   if (filtered.length === 0) {{
-    showCount.textContent = '';
     emptyEl.hidden = false;
-    return;
+    showCount.textContent = '';
+  }} else {{
+    emptyEl.hidden = true;
+    showCount.textContent = `${{filtered.length}} näytöstä`;
   }}
-  emptyEl.hidden = true;
-  showCount.textContent = `${{filtered.length}} näytöstä`;
+  // Stays visible with no results too, so the filter can always be removed
+  if (activeFormat) {{
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'clear-format';
+    clear.textContent = `${{activeFormat}} ✕`;
+    clear.setAttribute('aria-label', `Poista suodatin ${{activeFormat}}`);
+    clear.addEventListener('click', () => setFormat(''));
+    showCount.appendChild(clear);
+  }}
 
   filtered.forEach(s => {{
     const url = theaterUrl(s.theater);
     const theaterTag = url
       ? `<a href="${{url}}" target="_blank" rel="noopener">${{s.theater}}</a>`
       : s.theater;
+    const labels  = showLabels(s);
+    const formats = labels.filter(l => FORMATS.includes(l));
+    const others  = labels.filter(l => !FORMATS.includes(l)).join(' · ');
+    // A hall named exactly like its format (IMAX, iSense, LUXE) would show twice
+    const hall    = formats.includes(s.hall) ? '' : s.hall;
     const card = document.createElement('div');
     card.className = 'show-card';
     card.innerHTML = `
@@ -679,8 +725,9 @@ function render() {{
         ? `<div class="show-orig">${{s.originalTitle}}</div>` : ''}}
       <div class="show-meta">
         ${{s.theater ? `<span class="tag theater">${{theaterTag}}</span>` : ''}}
-        ${{s.hall    ? `<span class="tag hall">${{s.hall}}</span>` : ''}}
-        ${{s.attrs   ? `<span class="tag attr">${{s.attrs}}</span>` : ''}}
+        ${{hall      ? `<span class="tag hall">${{hall}}</span>` : ''}}
+        ${{formats.map(f => `<button type="button" class="tag attr" data-format="${{f}}" aria-pressed="${{f === activeFormat}}">${{f}}</button>`).join('')}}
+        ${{others    ? `<span class="tag attr">${{others}}</span>` : ''}}
         ${{s.rating  ? `<span class="tag rating">${{s.rating}}</span>` : ''}}
       </div>`;
     showsGrid.appendChild(card);
@@ -738,7 +785,13 @@ if (hoursOld >= 2) {{
     .catch(() => {{}});
 }}
 
+showsGrid.addEventListener('click', e => {{
+  const btn = e.target.closest('button[data-format]');
+  if (btn) setFormat(btn.dataset.format === activeFormat ? '' : btn.dataset.format);
+}});
+
 theaterSelect.addEventListener('change', () => {{
+  activeFormat = '';
   localStorage.setItem('finnkino-theater', theaterSelect.value);
   updateMovieDropdown();
   render();
