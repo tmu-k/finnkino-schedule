@@ -17,6 +17,23 @@ Disclaimer: This is an unofficial personal project with no affiliation to Finnki
 
 The page has a date picker (Tänään / Huomenna / Ylihuomenna) and dropdowns for filtering by theater and movie. It defaults to the first day that still has upcoming shows.
 
+The IMAX, iSense and LUXE tags on the screenings work as filters when clicked.
+
+### Links to a filtered view
+
+The address follows the filters, so any view can be copied or bookmarked:
+
+https://tmu-k.github.io/finnkino-schedule/?teatteri=itis-helsinki&sali=imax
+
+| Parameter | Values |
+|---|---|
+| `teatteri` | Theater name, e.g. `itis-helsinki`, or an area: `paakaupunkiseutu`, `tampere`, `turku` |
+| `sali` | `imax`, `isense`, `luxe` |
+| `paiva` | `2026-12-27`, `tanaan`, `huomenna`, `ylihuomenna`. Without it the page opens on the first day with shows |
+| `elokuva` | Movie title, e.g. `avengers-doomsday` |
+
+All are optional. Names are lowercase, with `ä` and `å` as `a`, `ö` as `o`, and hyphens for spaces and punctuation.
+
 ## Why a self-hosted runner?
 
 Finnkino's site is behind Cloudflare, which hard-blocks GitHub's hosted runner IPs (Azure datacenters). A self-hosted runner on a home server bypasses this since it has a residential IP.

@@ -494,6 +494,8 @@ def render_html(
     }}
     .tag.rating {{ color: #f0c060; border-color: #4a3a1a; background: #2d2010; }}
 
+    #link-note {{ padding: 0.6rem 1.5rem 0; font-size: 0.8rem; color: #f0c060; }}
+
     #empty {{
       padding: 2rem 1.5rem;
       color: #555;
@@ -501,13 +503,13 @@ def render_html(
     }}
 
     @media (max-width: 600px) {{
-      header, .filters, .shows-grid, .show-count, #empty {{ padding-left: 1rem; padding-right: 1rem; }}
+      header, .filters, .shows-grid, .show-count, #link-note, #empty {{ padding-left: 1rem; padding-right: 1rem; }}
       .shows-grid {{ grid-template-columns: 1fr; }}
       footer {{ padding-left: 1rem; padding-right: 1rem; }}
     }}
 
     @media (max-width: 390px) {{
-      header, .filters, .shows-grid, .show-count, #empty, footer {{ padding-left: 0.5rem; padding-right: 0.5rem; }}
+      header, .filters, .shows-grid, .show-count, #link-note, #empty, footer {{ padding-left: 0.5rem; padding-right: 0.5rem; }}
       header {{ gap: 0.5rem; }}
       .date-tab {{ padding: 0.25rem 0.45rem; }}
       .date-tab-more {{ padding: 0.25rem 0.35rem; }}
@@ -524,10 +526,11 @@ def render_html(
 <div id="stale-warning"></div>
 
 <div class="filters">
-  <select id="theater-select"><option value="">Kaikki teatterit</option></select>
-  <select id="movie-select"><option value="">Kaikki elokuvat</option></select>
+  <select id="theater-select" autocomplete="off"><option value="">Kaikki teatterit</option></select>
+  <select id="movie-select" autocomplete="off"><option value="">Kaikki elokuvat</option></select>
 </div>
 
+<div id="link-note" role="status" hidden></div>
 <div class="show-count" id="show-count"></div>
 <div class="shows-grid" id="shows-grid"></div>
 <div id="empty" hidden>Ei näytöksiä valittuna päivänä.</div>
@@ -550,7 +553,8 @@ const showCount     = document.getElementById('show-count');
 const emptyEl       = document.getElementById('empty');
 
 // Default to first date that has shows; fall back to today
-let activeDate = DATES.find(d => SHOWS_BY_DATE[d].length > 0) || DATES[0];
+const DEFAULT_DATE = DATES.find(d => SHOWS_BY_DATE[d].length > 0) || DATES[0];
+let activeDate = DEFAULT_DATE;
 
 // Build date-tab buttons for first 3 days, date picker for the rest
 DATES.slice(0, 3).forEach((d, i) => {{
@@ -561,7 +565,7 @@ DATES.slice(0, 3).forEach((d, i) => {{
   btn.dataset.date = d;
   btn.innerHTML = `<span class="tab-label">${{DAY_LABELS[i]}}</span>`
                 + `<span class="tab-sub">${{weekday}} ${{day}}.${{m}}.</span>`;
-  btn.addEventListener('click', () => {{ activeDate = d; extraDateSel.value = ''; update(); }});
+  btn.addEventListener('click', () => {{ activeDate = d; extraDateSel.value = ''; update(); syncUrl(); }});
   tabsEl.appendChild(btn);
 }});
 
@@ -583,14 +587,21 @@ extraDateSel.addEventListener('change', () => {{
   if (!extraDateSel.value) return;
   activeDate = extraDateSel.value;
   update();
+  syncUrl();
 }});
 if (extraDates.length) tabsEl.appendChild(extraDateSel);
 
+// "Dyyni: Osa kolme" -> "dyyni-osa-kolme"; a title with no Latin letters stays as it is
+function slugify(text) {{
+  return text.normalize('NFD').replace(/[^\\x00-\\x7f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || text;
+}}
+
 // Theater groups — selectable at the top of the dropdown
 const THEATER_GROUPS = [
-  {{ label: 'Pääkaupunkiseudun ohjelmisto', names: ['Flamingo Vantaa','Itis Helsinki','Kinopalatsi Helsinki','Maxim Helsinki','Omena Espoo','Sello Espoo','Tennispalatsi Helsinki'] }},
-  {{ label: 'Tampereen ohjelmisto',         names: ['Cine Atlas Tampere','Plevna Tampere'] }},
-  {{ label: 'Turun ja Raision ohjelmisto',  names: ['Kinopalatsi Turku','LUXE Mylly Raisio'] }},
+  {{ slug: 'paakaupunkiseutu', label: 'Pääkaupunkiseudun ohjelmisto', names: ['Flamingo Vantaa','Itis Helsinki','Kinopalatsi Helsinki','Maxim Helsinki','Omena Espoo','Sello Espoo','Tennispalatsi Helsinki'] }},
+  {{ slug: 'tampere', label: 'Tampereen ohjelmisto',         names: ['Cine Atlas Tampere','Plevna Tampere'] }},
+  {{ slug: 'turku', label: 'Turun ja Raision ohjelmisto',  names: ['Kinopalatsi Turku','LUXE Mylly Raisio'] }},
 ];
 const allSiteIds   = new Set(DATES.flatMap(d => SHOWS_BY_DATE[d].map(s => s.siteId)));
 const availSites   = SITES.filter(s => allSiteIds.has(s.id));
@@ -607,6 +618,7 @@ THEATER_GROUPS.forEach(group => {{
   o.value = 'g:' + group.label;
   o.textContent = group.label;
   o.dataset.siteids = memberIds.join(',');
+  o.dataset.slug = group.slug;
   ogGroups.appendChild(o);
 }});
 theaterSelect.appendChild(ogGroups);
@@ -617,6 +629,7 @@ ogSingle.label = 'Teatterit';
 availSites.sort((a, b) => a.name.localeCompare(b.name, 'fi')).forEach(s => {{
   const o = document.createElement('option');
   o.value = s.id; o.textContent = s.name;
+  o.dataset.slug = slugify(s.name);
   ogSingle.appendChild(o);
 }});
 theaterSelect.appendChild(ogSingle);
@@ -656,6 +669,7 @@ function setFormat(format) {{
   activeFormat = format;
   updateMovieDropdown();
   render();
+  syncUrl();
 }}
 
 function updateTabs() {{
@@ -740,9 +754,74 @@ function update() {{
   render();
 }}
 
-// Restore saved theater selection
-const savedTheater = localStorage.getItem('finnkino-theater');
-if (savedTheater) theaterSelect.value = savedTheater;
+// ── Links: ?teatteri=itis-helsinki&sali=imax&paiva=2026-12-27&elokuva=avengers-doomsday
+const LINK_KEYS = ['teatteri', 'sali', 'paiva', 'elokuva'];
+const linkNote  = document.getElementById('link-note');
+
+// Why the day in a link can't be shown
+function missingDayNote(date) {{
+  const [y, m, d] = /^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$/.test(date) ? date.split('-').map(Number) : [];
+  const real = new Date(Date.UTC(y, m - 1, d));
+  if (!y || real.getUTCMonth() !== m - 1 || real.getUTCDate() !== d) return 'Linkin päivää ei löytynyt.';
+  const shown = `${{d}}.${{m}}.${{y}}`;
+  return date < DATES[0] ? `${{shown}} on menneisyydessä.` : `Päivälle ${{shown}} ei ole näytöksiä.`;
+}}
+
+// Selects what the address asks for and returns false if it asks for nothing.
+// A filter the link leaves out is off, so everyone who opens it sees the same view.
+function applyLink() {{
+  const params = new URLSearchParams(location.search);
+  if (!LINK_KEYS.some(k => params.get(k))) return false;
+  const asked = k => slugify((params.get(k) || '').trim());
+  const notes = [];
+
+  const theater = [...theaterSelect.options].find(o => o.dataset.slug && o.dataset.slug === asked('teatteri'));
+  theaterSelect.value = theater ? theater.value : '';
+  activeFormat = FORMATS.find(f => slugify(f) === asked('sali')) || '';
+
+  const day = asked('paiva');
+  if (day) {{
+    const named = ['tanaan', 'huomenna', 'ylihuomenna'].indexOf(day);
+    const date  = named >= 0 ? DATES[named] : day;
+    if (DATES.slice(0, 3).includes(date) || extraDates.includes(date)) activeDate = date;
+    else notes.push(missingDayNote(date));
+  }}
+  if (extraDates.includes(activeDate)) extraDateSel.value = activeDate;
+
+  updateMovieDropdown();
+  const movie = asked('elokuva');
+  if (movie) {{
+    const option = [...movieSelect.options].find(o => o.value && slugify(o.value) === movie);
+    if (option) movieSelect.value = option.value;
+    else notes.push('Elokuvaa ei löytynyt näillä valinnoilla.');
+  }}
+  linkNote.textContent = notes.join(' ');
+  linkNote.hidden = !notes.length;
+  return true;
+}}
+
+// Keeps the address matching the filters, without adding steps to the Back button.
+// The default day is left out so that a bookmark always opens the current schedule.
+function syncUrl() {{
+  linkNote.hidden = true;
+  const url = new URL(location.href);
+  LINK_KEYS.forEach(k => url.searchParams.delete(k));
+  const chosen = theaterSelect.selectedOptions[0];
+  if (chosen && chosen.dataset.slug) url.searchParams.set('teatteri', chosen.dataset.slug);
+  if (activeFormat) url.searchParams.set('sali', slugify(activeFormat));
+  if (activeDate !== DEFAULT_DATE) url.searchParams.set('paiva', activeDate);
+  if (movieSelect.value) url.searchParams.set('elokuva', slugify(movieSelect.value));
+  // With no filters left a reload would bring back the saved theater, so say "all"
+  if (!LINK_KEYS.some(k => url.searchParams.has(k)) && localStorage.getItem('finnkino-theater'))
+    url.searchParams.set('teatteri', 'kaikki');
+  try {{ history.replaceState(null, '', url); }} catch {{ /* some browsers refuse this for local files */ }}
+}}
+
+// A link wins over the saved theater, but never replaces it
+if (!applyLink()) {{
+  const savedTheater = localStorage.getItem('finnkino-theater');
+  if (savedTheater) theaterSelect.value = savedTheater;
+}}
 
 // Staleness warning
 const GENERATED_AT = new Date("{generated_iso}");
@@ -795,8 +874,9 @@ theaterSelect.addEventListener('change', () => {{
   localStorage.setItem('finnkino-theater', theaterSelect.value);
   updateMovieDropdown();
   render();
+  syncUrl();
 }});
-movieSelect.addEventListener('change', render);
+movieSelect.addEventListener('change', () => {{ render(); syncUrl(); }});
 
 update();
 </script>
