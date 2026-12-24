@@ -496,6 +496,31 @@ def render_html(
 
     #link-note {{ padding: 0.6rem 1.5rem 0; font-size: 0.8rem; color: #f0c060; }}
 
+    /* Christmas Eve greeting and snow, switched on by the script on 24.12. */
+    #xmas {{ padding: 2rem 1.5rem 1.25rem; }}
+    #xmas strong {{ display: block; font-size: 2rem; color: #e5ac00; letter-spacing: -0.02em; }}
+    #xmas span {{ font-size: 0.85rem; color: #999; }}
+    #shows-area.snowing {{ position: relative; min-height: calc(100vh - 10rem); overflow: clip; }}
+    /* Follows the scroll inside the area, takes no space and lets clicks through */
+    #snow {{
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      margin-bottom: -100vh;
+      z-index: 1;
+      pointer-events: none;
+      overflow: hidden;
+    }}
+    #snow i {{
+      position: absolute;
+      top: -8px;
+      border-radius: 50%;
+      background: #fff;
+      animation: snowfall linear infinite;
+    }}
+    @keyframes snowfall {{ to {{ transform: translate(var(--drift), calc(100vh + 16px)); }} }}
+    @media (prefers-reduced-motion: reduce) {{ #snow {{ display: none; }} }}
+
     #empty {{
       padding: 2rem 1.5rem;
       color: #555;
@@ -503,13 +528,13 @@ def render_html(
     }}
 
     @media (max-width: 600px) {{
-      header, .filters, .shows-grid, .show-count, #link-note, #empty {{ padding-left: 1rem; padding-right: 1rem; }}
+      header, .filters, .shows-grid, .show-count, #link-note, #xmas, #empty {{ padding-left: 1rem; padding-right: 1rem; }}
       .shows-grid {{ grid-template-columns: 1fr; }}
       footer {{ padding-left: 1rem; padding-right: 1rem; }}
     }}
 
     @media (max-width: 390px) {{
-      header, .filters, .shows-grid, .show-count, #link-note, #empty, footer {{ padding-left: 0.5rem; padding-right: 0.5rem; }}
+      header, .filters, .shows-grid, .show-count, #link-note, #xmas, #empty, footer {{ padding-left: 0.5rem; padding-right: 0.5rem; }}
       header {{ gap: 0.5rem; }}
       .date-tab {{ padding: 0.25rem 0.45rem; }}
       .date-tab-more {{ padding: 0.25rem 0.35rem; }}
@@ -530,10 +555,14 @@ def render_html(
   <select id="movie-select" autocomplete="off"><option value="">Kaikki elokuvat</option></select>
 </div>
 
+<main id="shows-area">
+<div id="snow" aria-hidden="true" hidden></div>
+<div id="xmas" hidden><strong>Hyvää joulua!</strong><span>Tänään ei ole näytöksiä.</span></div>
 <div id="link-note" role="status" hidden></div>
 <div class="show-count" id="show-count"></div>
 <div class="shows-grid" id="shows-grid"></div>
 <div id="empty" hidden>Ei näytöksiä valittuna päivänä.</div>
+</main>
 <footer>Päivitetty {generated_display}</footer>
 
 <script>
@@ -699,9 +728,13 @@ function render() {{
   let filtered = visibleShows();
   if (title)  filtered = filtered.filter(s => s.title  === title);
 
+  const isXmas = activeDate === xmasDay;
+  document.getElementById('snow').hidden = document.getElementById('xmas').hidden = !isXmas;
+  document.getElementById('shows-area').classList.toggle('snowing', isXmas);
+
   showsGrid.innerHTML = '';
   if (filtered.length === 0) {{
-    emptyEl.hidden = false;
+    emptyEl.hidden = isXmas;  // the greeting already says so
     showCount.textContent = '';
   }} else {{
     emptyEl.hidden = true;
@@ -818,9 +851,28 @@ function syncUrl() {{
 }}
 
 // A link wins over the saved theater, but never replaces it
-if (!applyLink()) {{
+const fromLink = applyLink();
+if (!fromLink) {{
   const savedTheater = localStorage.getItem('finnkino-theater');
   if (savedTheater) theaterSelect.value = savedTheater;
+}}
+
+// Christmas Eve: only on 24.12. in Finland, and only when nothing is showing that day.
+// render() shows the greeting while that day is selected
+const todayFi = new Intl.DateTimeFormat('sv-SE', {{ timeZone: 'Europe/Helsinki' }}).format(new Date());
+const xmasDay = todayFi.endsWith('-12-24') && !(SHOWS_BY_DATE[todayFi] || []).length ? todayFi : '';
+if (xmasDay) {{
+  if (!fromLink) activeDate = xmasDay;  // the plain address opens on the greeting
+  const snow = document.getElementById('snow');
+  for (let i = 0; i < 70; i++) {{
+    const flake = document.createElement('i');
+    const size  = 2 + Math.random() * 3;
+    const time  = 10 + Math.random() * 12;
+    flake.style.cssText = `left:${{Math.random() * 100}}%;width:${{size}}px;height:${{size}}px;`
+      + `opacity:${{0.25 + Math.random() * 0.5}};--drift:${{Math.random() * 80 - 40}}px;`
+      + `animation-duration:${{time}}s;animation-delay:-${{Math.random() * time}}s`;
+    snow.appendChild(flake);
+  }}
 }}
 
 // Staleness warning
